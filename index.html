@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>FXレイヤーチャート</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* レイアウト: 上にペア切替、左にレイヤー一覧（地図アプリの凡例のように）、右にチャートと読み取り。狭い画面では縦に積む */
+:root{
+ --bg:#eef1f4; --panel:#ffffff; --fg:#17212b; --muted:#5b6977; --line:#d6dde4; --grid:#e8edf1;
+ --price:#17212b; --ma20:#1f7a8c; --ma75:#8a5a00; --hilo:#7a4fb5; --chan:#2f6fd0; --band:#e07a2f;
+ --up:#1e6fb8; --down:#c4561d; --t22:#7d8b99; --round:#9aa6b2; --tp:#1a8a4a; --sl:#c23b3b; --entry:#17212b; --accent:#1f7a8c;
+ --f-body:"Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+ --f-num:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+ --bg:#0f141a; --panel:#171f28; --fg:#e3e9ef; --muted:#93a1ae; --line:#2a3542; --grid:#1f2933;
+ --price:#e3e9ef; --ma20:#4fb3c6; --ma75:#d9a441; --hilo:#b18ae6; --chan:#6ea0ec; --band:#f0a061;
+ --up:#6aa9e0; --down:#f08c4f; --t22:#7d8b99; --round:#5f6c78; --tp:#4cc282; --sl:#f06b6b; --entry:#e3e9ef; --accent:#4fb3c6; color-scheme:dark}}
+:root[data-theme="dark"]{
+ --bg:#0f141a; --panel:#171f28; --fg:#e3e9ef; --muted:#93a1ae; --line:#2a3542; --grid:#1f2933;
+ --price:#e3e9ef; --ma20:#4fb3c6; --ma75:#d9a441; --hilo:#b18ae6; --chan:#6ea0ec; --band:#f0a061;
+ --up:#6aa9e0; --down:#f08c4f; --t22:#7d8b99; --round:#5f6c78; --tp:#4cc282; --sl:#f06b6b; --entry:#e3e9ef; --accent:#4fb3c6; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:14px;line-height:1.6;
+ padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:18px 40px}
+.app{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:240px minmax(0,1fr);gap:14px}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}
+h1{font-size:1.35rem;margin:0}
+.asof{color:var(--muted);font-size:.85rem}
+.num{font-family:var(--f-num);font-variant-numeric:tabular-nums}
+.pairs{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.pairs button{font:inherit;font-family:var(--f-num);font-size:.85rem;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:4px 10px;cursor:pointer}
+.pairs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--panel);font-weight:500}
+.pairs button:focus-visible,.layers input:focus-visible,.span button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.layers h2,.read h2{font-size:.8rem;letter-spacing:.08em;color:var(--muted);margin:0 0 8px;font-weight:700}
+.layers label{display:grid;grid-template-columns:18px 22px 1fr;align-items:center;gap:6px;padding:5px 2px;cursor:pointer;border-radius:6px}
+.layers label:hover{background:var(--grid)}
+.layers small{grid-column:3;color:var(--muted);font-size:.75rem;line-height:1.4;margin-top:-2px}
+.key{width:22px;height:10px;display:block}
+.span{display:flex;gap:4px;margin-top:12px}
+.span button{flex:1;font:inherit;font-size:.8rem;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:6px;padding:3px 0;cursor:pointer}
+.span button[aria-pressed="true"]{background:var(--grid);font-weight:700}
+.main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.chartwrap{position:relative}
+svg{display:block;width:100%;height:auto}
+svg text{fill:var(--muted);font-family:var(--f-num);font-size:13px}
+.tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:.8rem;white-space:nowrap}
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px}
+.stat{display:flex;flex-direction:column;gap:2px}
+.stat .lab{color:var(--muted);font-size:.78rem}
+.stat .val{font-size:1.05rem;font-weight:700}
+.pill{display:inline-block;padding:0 8px;border-radius:99px;font-size:.78rem;font-weight:700;border:1px solid currentColor}
+.ifoco{font-family:var(--f-num);font-size:.85rem;line-height:1.8}
+.note{color:var(--muted);font-size:.78rem;max-width:70ch}
+@media (max-width:760px){.app{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.tf{display:flex;gap:4px;margin-left:auto}
+.tf button{font:inherit;font-size:.85rem;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:4px 12px;cursor:pointer}
+.tf button[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--panel);font-weight:700}
+.tf button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.layers label.off{opacity:.45}
+.loading{padding:40px;text-align:center;color:var(--muted)}
+</style>
+</head><body>
+<div class="app">
+ <header><h1>FXレイヤーチャート</h1><span class="asof">ローソク足 <span class="num" id="asof"></span>（日本時間）まで</span>
+  <div class="tf" id="tf" aria-label="足の種類"><button data-tf="D">日足</button><button data-tf="H">1時間足</button></div></header>
+ <nav class="pairs" id="pairs" aria-label="通貨ペア"></nav>
+ <aside class="card layers">
+  <h2>レイヤー</h2>
+  <div id="layers"></div>
+  <div class="span" id="span" aria-label="表示期間"></div>
+ </aside>
+ <div class="main">
+  <div class="card chartwrap"><svg id="chart" viewBox="0 0 860 440" role="img" aria-label="ローソク足チャート"><text x="430" y="220" text-anchor="middle">読み込み中…</text></svg><div class="tip" id="tip" hidden></div></div>
+  <div class="card"><h2 style="font-size:.8rem;letter-spacing:.08em;color:var(--muted);margin:0 0 8px">読み取り（日足のルール）</h2><div class="read" id="read"></div></div>
+  <p class="note">データ: Yahoo Finance の1時間足。日足は1時間足をまとめたもので、1日の区切りはNYクローズ（日本時間 冬は朝7時・夏は朝6時）。みんなのFXの日足と同じ区切りです。業者ごとに値は少しずれます。「1日の値幅の目安」は夜のアラートと同じ計算（直近14日の終値の変化の平均×2）で、実際の高値・安値の幅の平均も並べています。IFOCO案は夜のアラートのルール（通常枠: 75日線の向き＋値幅80pips以上で30pips押し・戻しの指値、利確30・損切60。勢い枠: 前日の始値→終値が値幅の目安の1.3倍以上・目安85pips以上なら、その向きに成行、利確40・損切80）をこの終値に当てはめた目安です。発注は必ず今の価格を見てから。投資助言ではありません。</p>
+ </div>
+</div>
+<script>
+const LAYERS=[
+ {id:'ma20',name:{D:'20日線',H:'20本線'},desc:{D:'短期の流れ。角度つき',H:'約1日の流れ。角度つき'},on:true,key:'line',c:'--ma20'},
+ {id:'ma75',name:{D:'75日線',H:'75本線'},desc:{D:'長期の流れ。角度つき',H:'約3日の流れ。角度つき'},on:true,key:'line',c:'--ma75'},
+ {id:'chan',name:{D:'トレンドの通り道',H:'トレンドの通り道'},desc:{D:'直近20日の傾きと、その±2σの幅',H:'直近24本（約1日）の傾きと±2σ'},on:true,key:'band',c:'--chan'},
+ {id:'hilo',name:{D:'20日の高値・安値',H:'20日の高値・安値'},desc:{D:'この範囲で動いてきた',H:'日足で見た20日の範囲'},on:false,key:'dash',c:'--hilo'},
+ {id:'band',name:{D:'明日の値幅の目安',H:'明日の値幅の目安'},desc:{D:'今の値 ± 1日の値幅',H:'今の値 ± 1日の値幅'},on:true,key:'box',c:'--band'},
+ {id:'mom',name:{D:'勢いの日',H:'勢いの日'},desc:{D:'始値→終値が値幅の目安の1.3倍以上',H:'その日を色で塗る（日足で判定）'},on:true,key:'tri',c:'--up'},
+ {id:'t22',name:{D:'夜22時',H:'夜22時'},desc:{D:'1時間足だけ',H:'アラートで入る時刻'},on:true,key:'vdash',c:'--t22',only:'H'},
+ {id:'round',name:{D:'節目（00）',H:'節目（00・50）'},desc:{D:'キリのいい価格',H:'キリのいい価格'},on:false,key:'dot',c:'--round'},
+ {id:'ifoco',name:{D:'IFOCO案',H:'IFOCO案'},desc:{D:'指値・利確・損切の位置',H:'指値・利確・損切の位置'},on:true,key:'trio',c:'--tp'},
+];
+const ON={};LAYERS.forEach(l=>ON[l.id]=l.on);
+let D=null,PAIR='USD/JPY',TF='D',SPAN={D:90,H:5};
+try{const s=JSON.parse(localStorage.getItem('fxcandle')||'{}');if(s.pair)PAIR=s.pair;if(s.tf)TF=s.tf;if(s.span)Object.assign(SPAN,s.span);if(s.on)Object.assign(ON,s.on)}catch(e){}
+const save=()=>{try{localStorage.setItem('fxcandle',JSON.stringify({pair:PAIR,tf:TF,span:SPAN,on:ON}))}catch(e){}};
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const NS='http://www.w3.org/2000/svg';
+const el=(t,a,p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);p&&p.appendChild(e);return e};
+const tx=(p,x,y,s,a={})=>{const t=el('text',Object.assign({x,y},a),p);t.textContent=s;return t};
+const WD='日月火水木金土';
+const jst=h=>{const d=new Date(h*3600e3+9*3600e3);return {m:d.getUTCMonth()+1,d:d.getUTCDate(),h:d.getUTCHours(),w:WD[d.getUTCDay()]}};
+const dlab=s=>{const d=new Date(s+'T00:00:00Z');return `${+s.slice(5,7)}/${+s.slice(8)}(${WD[d.getUTCDay()]})`};
+const fmt=(pip,v)=>pip===0.01?v.toFixed(3):v.toFixed(5);
+const sg=v=>(v>0?'+':'')+v;
+// 計算
+const maOf=(c,n)=>{const r=new Array(c.length).fill(null);let s=0;for(let i=0;i<c.length;i++){s+=c[i];if(i>=n)s-=c[i-n];if(i>=n-1)r[i]=s/n}return r};
+const atrOf=(c,pip)=>c.map((_,i)=>{if(i<15)return null;let s=0;for(let k=i-13;k<=i;k++)s+=Math.abs(c[k]-c[k-1]);return 2*s/14/pip});
+function regOf(c,n){const N=c.length,ys=c.slice(N-n),mx=(n-1)/2,my=ys.reduce((a,b)=>a+b,0)/n;let sxy=0,sxx=0;
+ ys.forEach((y,i)=>{sxy+=(i-mx)*(y-my);sxx+=(i-mx)**2});const b=sxy/sxx,a=my-b*mx;return {a,b,n,sd:Math.sqrt(ys.reduce((s,y,i)=>s+(y-(a+b*i))**2,0)/n)}}
+function daily(name){const P=D.pairs[name],{o,h,l,c}=P.d,pip=P.pip,N=c.length;
+ const m20=maOf(c,20),m75=maOf(c,75),atrS=atrOf(c,pip),atr=Math.round(atrS[N-1]);
+ const hl=Math.round(h.slice(N-14).reduce((s,v,k)=>s+v-l[N-14+k],0)/14/pip);
+ const ang=(m,k)=>Math.round(Math.atan(5*((m[N-1]-m[N-1-k])/k/pip)/atr)*180/Math.PI);
+ const mom=c.map((v,i)=>!atrS[i]?0:((v-o[i])/pip>=1.3*atrS[i]?1:(v-o[i])/pip<=-1.3*atrS[i]?-1:0));
+ const last=c[N-1],hi=Math.max(...h.slice(N-20)),lo=Math.min(...l.slice(N-20));
+ const tr=last>m75[N-1]&&m75[N-1]>m75[N-11]?1:last<m75[N-1]&&m75[N-1]<m75[N-11]?-1:0;
+ const ok=tr!==0&&atr>=80,entry=last-tr*30*pip;
+ const mv=Math.round((c[N-1]-o[N-1])/pip),ms=mom[N-1]&&atr>=85?mom[N-1]:0;
+ return {o,h,l,c,pip,N,m20,m75,atr,hl,a20:ang(m20,5),a75:ang(m75,10),reg:regOf(c,20),mom,last,hi,lo,tr,ok,entry,
+  tp:entry+tr*30*pip,sl:entry-tr*60*pip,yday:Math.round((last-c[N-2])/pip),mv,ms,mtp:last+ms*40*pip,msl:last-ms*80*pip};
+}
+function hourly(name){const P=D.pairs[name].h,{o,h,l,c,di}=P,pip=D.pairs[name].pip,N=c.length;
+ const m20=maOf(c,20),m75=maOf(c,75),atrS=atrOf(c,pip),atr=atrS[N-1];
+ const ang=(m,k)=>Math.round(Math.atan(5*((m[N-1]-m[N-1-k])/k/pip)/atr)*180/Math.PI);
+ return {o,h,l,c,di,pip,N,m20,m75,a20:ang(m20,5),a75:ang(m75,10),reg:regOf(c,24),t:P.t.map(x=>x+P.t0)};
+}
+// UI
+const pn=document.getElementById('pairs'),ln=document.getElementById('layers'),sp=document.getElementById('span'),tfn=document.getElementById('tf');
+[...tfn.children].forEach(b=>b.onclick=()=>{TF=b.dataset.tf;save();build();render()});
+function build(){
+ ln.innerHTML='';
+ LAYERS.forEach(l=>{const lab=document.createElement('label');const id='ly-'+l.id,dis=l.only&&l.only!==TF;
+  const key={line:`<svg class="key" viewBox="0 0 22 10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(${l.c})" stroke-width="2.5"/></svg>`,
+   dash:`<svg class="key" viewBox="0 0 22 10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(${l.c})" stroke-width="2" stroke-dasharray="4 3"/></svg>`,
+   vdash:`<svg class="key" viewBox="0 0 22 10"><line x1="11" y1="0" x2="11" y2="10" stroke="var(${l.c})" stroke-width="1.5" stroke-dasharray="2 2"/></svg>`,
+   band:`<svg class="key" viewBox="0 0 22 10"><rect x="0" y="1" width="22" height="8" fill="var(${l.c})" opacity=".2"/><line x1="0" y1="5" x2="22" y2="5" stroke="var(${l.c})" stroke-width="1.5"/></svg>`,
+   box:`<svg class="key" viewBox="0 0 22 10"><rect x="0" y="0" width="22" height="10" fill="var(${l.c})" opacity=".3"/></svg>`,
+   tri:`<svg class="key" viewBox="0 0 22 10"><path d="M4 9 L8 1 L12 9Z" fill="var(--up)"/><path d="M12 1 L16 9 L20 1Z" fill="var(--down)"/></svg>`,
+   dot:`<svg class="key" viewBox="0 0 22 10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(${l.c})" stroke-width="1" stroke-dasharray="1 3"/></svg>`,
+   trio:`<svg class="key" viewBox="0 0 22 10"><line x1="0" y1="1.5" x2="22" y2="1.5" stroke="var(--tp)" stroke-width="2"/><line x1="0" y1="5" x2="22" y2="5" stroke="var(--entry)" stroke-width="1.5"/><line x1="0" y1="8.5" x2="22" y2="8.5" stroke="var(--sl)" stroke-width="2"/></svg>`}[l.key];
+  if(dis)lab.className='off';
+  lab.innerHTML=`<input type="checkbox" id="${id}" ${ON[l.id]?'checked':''} ${dis?'disabled':''}>${key}<span>${l.name[TF]}</span><small>${l.desc[TF]}</small>`;
+  lab.querySelector('input').onchange=e=>{ON[l.id]=e.target.checked;save();render()};ln.appendChild(lab)});
+ sp.innerHTML='';
+ (TF==='D'?[60,90,120]:[3,5,10]).forEach(n=>{const b=document.createElement('button');b.textContent=n+'日';b.onclick=()=>{SPAN[TF]=n;save();render()};b.dataset.n=n;sp.appendChild(b)});
+ if(![...sp.children].some(b=>+b.dataset.n===SPAN[TF]))SPAN[TF]=+sp.children[1].dataset.n;
+}
+function render(){
+ [...pn.children].forEach(b=>b.setAttribute('aria-pressed',b.textContent===PAIR));
+ [...sp.children].forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===SPAN[TF]));
+ [...tfn.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.tf===TF));
+ const d=daily(PAIR),pip=d.pip,H=TF==='H',k=H?hourly(PAIR):d,{o,h,l,c,N}=k,s=document.getElementById('chart');s.innerHTML='';
+ const W=860,Hh=440,L=12,R=760,T=16,B=410,Rh=R-120;
+ const i0=H?k.di.findIndex(x=>x>=d.N-SPAN[TF]):N-SPAN[TF],cnt=N-i0,idx=[...Array(cnt).keys()].map(i=>i0+i);
+ const vals=[];idx.forEach(i=>vals.push(h[i],l[i]));
+ if(ON.ma20)idx.forEach(i=>k.m20[i]&&vals.push(k.m20[i]));if(ON.ma75)idx.forEach(i=>k.m75[i]&&vals.push(k.m75[i]));
+ const a=d.atr*pip;if(ON.band)vals.push(d.last+a,d.last-a);
+ if(ON.ifoco&&d.ok)vals.push(d.tp,d.sl,d.entry);if(ON.ifoco&&d.ms)vals.push(d.mtp,d.msl);
+ if(ON.hilo&&!H)vals.push(d.hi,d.lo);
+ if(ON.chan){const r=k.reg;vals.push(r.a+r.b*(r.n-1)-2*r.sd,r.a+r.b*(r.n-1)+2*r.sd)}
+ let ymin=Math.min(...vals),ymax=Math.max(...vals);const pd=(ymax-ymin)*.06;ymin-=pd;ymax+=pd;
+ const X=i=>L+(i-i0+.5)/cnt*(Rh-L),dx=(Rh-L)/cnt;
+ const xEnd=X(N-1),xP=Rh+14,xP2=R-4;
+ const Y=v=>B-(v-ymin)/(ymax-ymin)*(B-T);
+ const step=(()=>{const r=(ymax-ymin)/6,p=10**Math.floor(Math.log10(r));return [1,2,2.5,5,10].map(m=>m*p).find(m=>m>=r)})();
+ for(let v=Math.ceil(ymin/step)*step;v<=ymax;v+=step){el('line',{x1:L,x2:R,y1:Y(v),y2:Y(v),stroke:css('--grid')},s);tx(s,R+6,Y(v)+4,fmt(pip,v))}
+ // 勢いの日（1時間足では背景を塗る）
+ if(ON.mom&&H){let j=0;while(j<idx.length){const di=k.di[idx[j]];let e=j;while(e+1<idx.length&&k.di[idx[e+1]]===di)e++;const m=d.mom[di];
+  if(m){const x1=X(idx[j])-dx/2,x2=X(idx[e])+dx/2;el('rect',{x:x1,y:T,width:x2-x1,height:B-T,fill:css(m>0?'--up':'--down'),opacity:.09},s);
+   const xm=(x1+x2)/2;el('path',{d:m>0?`M${xm-5},${T+12} L${xm},${T+3} L${xm+5},${T+12}Z`:`M${xm-5},${T+3} L${xm},${T+12} L${xm+5},${T+3}Z`,fill:css(m>0?'--up':'--down')},s)}
+  j=e+1}}
+ // 時間軸
+ if(H){idx.forEach((i,j)=>{if(j===0||k.di[i]!==k.di[i-1]){const x=X(i)-dx/2;el('line',{x1:x,x2:x,y1:T,y2:B,stroke:css('--line')},s);
+   {const ds=D.pairs[PAIR].d.t[k.di[i]];tx(s,x+3,B+18,SPAN.H>5?`${+ds.slice(8)}日`:dlab(ds),{'text-anchor':'start'})}}});
+  if(ON.t22)idx.forEach(i=>{if(jst(k.t[i]).h===22){const x=X(i)-dx/2;el('line',{x1:x,x2:x,y1:T,y2:B,stroke:css('--t22'),'stroke-dasharray':'2 3','stroke-width':1.2},s);
+   if(SPAN.H<=5)tx(s,x+2,B-4,'22時',{fill:css('--t22'),'font-size':11})}})}
+ else idx.forEach((i,j)=>{if((N-1-i)%15===0){el('line',{x1:X(i),x2:X(i),y1:T,y2:B,stroke:css('--grid')},s);tx(s,X(i),B+18,D.pairs[PAIR].d.t[i].slice(5).replace('-','/'),{'text-anchor':'middle'})}});
+ el('rect',{x:Rh+6,y:T,width:R-Rh-6,height:B-T,fill:css('--grid'),opacity:.6},s);
+ tx(s,(Rh+R)/2+3,T+14,H?'この先':'次の1日',{'text-anchor':'middle'});
+ if(ON.round){const st=pip===0.01?(H?.5:1):(H?.005:.01);for(let v=Math.ceil(ymin/st)*st;v<=ymax;v+=st){el('line',{x1:L,x2:R,y1:Y(v),y2:Y(v),stroke:css('--round'),'stroke-dasharray':'1 4','stroke-width':1.2},s)}}
+ if(ON.chan){const r=k.reg,x1=X(N-r.n),x2=X(N-1),xe=xP2;const yAt=(t,o)=>Y(r.a+r.b*t+o),te=r.n-1+(xe-x2)/dx;
+  el('path',{d:`M${x1},${yAt(0,2*r.sd)} L${xe},${yAt(te,2*r.sd)} L${xe},${yAt(te,-2*r.sd)} L${x1},${yAt(0,-2*r.sd)}Z`,fill:css('--chan'),opacity:.12},s);
+  el('line',{x1,y1:yAt(0,0),x2:xe,y2:yAt(te,0),stroke:css('--chan'),'stroke-width':1.5,'stroke-dasharray':'6 4'},s)}
+ if(ON.hilo){const xs=H?L:X(N-20);[d.hi,d.lo].forEach((v,j)=>{if(v<ymin||v>ymax)return;el('line',{x1:xs,x2:xP2,y1:Y(v),y2:Y(v),stroke:css('--hilo'),'stroke-width':1.5,'stroke-dasharray':'5 4'},s);tx(s,xs+2,Y(v)+(j?14:-5),j?'20日安値':'20日高値',{fill:css('--hilo')})})}
+ const poly=(arr,col,w)=>{const pts=idx.filter(i=>arr[i]!=null).map(i=>X(i)+','+Y(arr[i])).join(' ');el('polyline',{points:pts,fill:'none',stroke:col,'stroke-width':w},s)};
+ if(ON.ma75)poly(k.m75,css('--ma75'),2);
+ if(ON.ma20)poly(k.m20,css('--ma20'),2);
+ // ローソク足
+ const cw=Math.max(1,dx*.66),cu=css('--up'),cd=css('--down'),g=el('g',{},s);
+ idx.forEach(i=>{const up=c[i]>=o[i],col=up?cu:cd,x=X(i);
+  el('line',{x1:x,x2:x,y1:Y(h[i]),y2:Y(l[i]),stroke:col,'stroke-width':Math.min(1.4,Math.max(.8,dx*.12))},g);
+  const y1=Y(Math.max(o[i],c[i])),y2=Y(Math.min(o[i],c[i]));
+  el('rect',{x:x-cw/2,y:y1,width:cw,height:Math.max(1,y2-y1),fill:col},g)});
+ el('line',{x1:xEnd,x2:xP,y1:Y(c[N-1]),y2:Y(c[N-1]),stroke:css('--price'),'stroke-width':1,'stroke-dasharray':'2 2'},s);
+ if(ON.band){el('rect',{x:xP,y:Y(d.last+a),width:xP2-xP,height:Y(d.last-a)-Y(d.last+a),fill:css('--band'),opacity:.22,rx:3},s);
+  tx(s,xP+4,Y(d.last+a)-4,`+${d.atr}`,{fill:css('--band')});tx(s,xP+4,Y(d.last-a)+13,`-${d.atr}`,{fill:css('--band')})}
+ if(ON.mom&&!H){idx.forEach(i=>{const m=d.mom[i];if(!m)return;const x=X(i),y=m>0?Y(h[i])-9:Y(l[i])+9,p=m>0?`M${x-5},${y+4} L${x},${y-5} L${x+5},${y+4}Z`:`M${x-5},${y-4} L${x},${y+5} L${x+5},${y-4}Z`;
+  el('path',{d:p,fill:m>0?cu:cd},s)})}
+ if(ON.ifoco){const lines=[];if(d.ok)lines.push([d.entry,'--entry','指値'],[d.tp,'--tp','利確'],[d.sl,'--sl','損切']);
+  if(d.ms)lines.push([d.mtp,'--tp','勢い 利確'],[d.msl,'--sl','勢い 損切']);
+  lines.forEach(([v,cv,lab])=>{const dash=lab.startsWith('勢い')?'5 3':'';el('line',{x1:xP,x2:xP2,y1:Y(v),y2:Y(v),stroke:css(cv),'stroke-width':2,'stroke-dasharray':dash},s);
+   tx(s,xP2-2,Y(v)-4,lab,{'text-anchor':'end',fill:css(cv),'font-family':css('--f-body')})})}
+ const lbl=(arr,ang,col,name,dy)=>{const i=N-1;if(arr[i]==null)return;tx(s,xEnd-8,Y(arr[i])+dy,`${name} ${sg(ang)}°`,{'text-anchor':'end',fill:col,'font-weight':500})};
+ const up20=k.m20[N-1]>k.m75[N-1],nm=H?['20本','75本']:['20日','75日'];
+ if(ON.ma20)lbl(k.m20,k.a20,css('--ma20'),nm[0],up20?-8:16);
+ if(ON.ma75)lbl(k.m75,k.a75,css('--ma75'),nm[1],up20?16:-8);
+ // ホバー
+ const hv=el('g',{},s),tip=document.getElementById('tip');
+ const ov=el('rect',{x:L,y:T,width:Rh-L,height:B-T,fill:'transparent'},s);
+ const move=e=>{const r=s.getBoundingClientRect(),sx=(e.clientX-r.left)/r.width*W;let i=i0+Math.floor((sx-L)/dx);i=Math.max(i0,Math.min(N-1,i));
+  hv.innerHTML='';el('line',{x1:X(i),x2:X(i),y1:T,y2:B,stroke:css('--muted'),'stroke-dasharray':'2 3'},hv);
+  const when=H?(t=>`${t.m}/${t.d}(${t.w}) ${t.h}時`)(jst(k.t[i])):dlab(D.pairs[PAIR].d.t[i]);
+  const ch=Math.round((c[i]-o[i])/pip);tip.hidden=false;
+  tip.innerHTML=`<span class="num">${when}　始 ${fmt(pip,o[i])}　高 ${fmt(pip,h[i])}　安 ${fmt(pip,l[i])}　終 ${fmt(pip,c[i])}　${sg(ch)}pips</span>`;
+  const px=X(i)/W*r.width;tip.style.left=Math.max(6,Math.min(px+10,r.width-tip.offsetWidth-6))+'px';tip.style.top='8px'};
+ ov.addEventListener('pointermove',move);ov.addEventListener('pointerleave',()=>{hv.innerHTML='';tip.hidden=true});
+ // 読み取り
+ const dir=d.tr>0?['上昇','--up']:d.tr<0?['下落','--down']:['はっきりしない','--muted'];
+ const same=Math.sign(d.a20)===Math.sign(d.a75)&&Math.abs(d.a20)>=30;
+ const pos=Math.round((d.last-d.lo)/(d.hi-d.lo)*100);
+ const chanPos=((d.last-(d.reg.a+d.reg.b*(d.reg.n-1)))/d.reg.sd).toFixed(1);
+ const mr=(d.mv/d.atr).toFixed(1);
+ document.getElementById('read').innerHTML=`
+ <div class="stat"><span class="lab">大きな流れ（75日線）</span><span class="val"><span class="pill" style="color:var(${dir[1]})">${dir[0]}</span> <span class="num">${sg(d.a75)}°</span></span></div>
+ <div class="stat"><span class="lab">短期の勢い（20日線）</span><span class="val num">${sg(d.a20)}°${same?' <span class="pill" style="color:var(--accent)">長期と同じ向き</span>':''}</span></div>
+ ${H?`<div class="stat"><span class="lab">1時間足の流れ（20本線・75本線）</span><span class="val num">${sg(k.a20)}°・${sg(k.a75)}°</span></div>`:''}
+ <div class="stat"><span class="lab">1日の値幅の目安・実際の高安幅</span><span class="val num">${d.atr}pips・${d.hl}pips</span></div>
+ <div class="stat"><span class="lab">最後の日の動き（始値→終値）</span><span class="val num">${sg(d.mv)}pips<small style="color:var(--muted);font-weight:400">（目安の${mr}倍）</small></span></div>
+ <div class="stat"><span class="lab">20日レンジの中の位置</span><span class="val num">${pos}%<small style="color:var(--muted);font-weight:400">（0%=安値 100%=高値）</small></span></div>
+ <div class="stat"><span class="lab">通り道の中の位置</span><span class="val num">${chanPos>0?'+':''}${chanPos}σ<small style="color:var(--muted);font-weight:400">（±2σが端）</small></span></div>
+ <div class="stat"><span class="lab">IFOCO案・通常枠</span>${d.ok?`<span class="ifoco">${d.tr>0?'買い':'売り'}　今の値から${d.tr>0?'30pips下':'30pips上'}に指値<br>利確 ${fmt(pip,d.tp)}（指値から30）<br>損切 ${fmt(pip,d.sl)}（指値から60）<br><span style="color:var(--muted)">この終値なら 指値 ${fmt(pip,d.entry)}</span></span>`:`<span class="val" style="font-size:.9rem;color:var(--muted)">${d.tr===0?'流れがはっきりしないので見送り':'値動きが小さい（80pips未満）ので見送り'}</span>`}</div>
+ <div class="stat"><span class="lab">IFOCO案・勢い枠（翌日22時に成行）</span>${d.ms?`<span class="ifoco">${d.ms>0?'買い':'売り'}　22時に成行<br>利確 ${fmt(pip,d.mtp)}（+40）<br>損切 ${fmt(pip,d.msl)}（−80）<br><span style="color:var(--muted)">この終値で入った場合の位置</span></span>`:`<span class="val" style="font-size:.9rem;color:var(--muted)">${d.mom[d.N-1]?'勢いの日だが値幅の目安が85pips未満なので見送り':'最後の日は勢いの日ではない'}</span>`}</div>`;
+}
+fetch('data.json').then(r=>r.json()).then(j=>{D=j;if(!D.pairs[PAIR])PAIR='USD/JPY';
+ document.getElementById('asof').textContent=D.asof;
+ Object.keys(D.pairs).forEach(n=>{const b=document.createElement('button');b.textContent=n;b.onclick=()=>{PAIR=n;save();render()};pn.appendChild(b)});
+ build();render();
+}).catch(()=>{document.getElementById('chart').innerHTML='<text x="430" y="220" text-anchor="middle">データを読み込めませんでした。ページを開き直してください。</text>'});
+</script>
+</body></html>
