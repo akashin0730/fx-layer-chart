@@ -1,4 +1,4 @@
-# FXレイヤーチャート
+# 静かなFXチャート
 
 公開URL: https://akashin0730.github.io/fx-layer-chart/
 
