@@ -90,7 +90,7 @@ svg text{fill:var(--muted);font-family:var(--f-num);font-size:13px}
  <div class="main">
   <div class="card chartwrap"><svg id="chart" viewBox="0 0 860 440" role="img" aria-label="ローソク足チャート"><text x="430" y="220" text-anchor="middle">読み込み中…</text></svg><div class="tip" id="tip" hidden></div></div>
   <div class="card"><h2 style="font-size:.8rem;letter-spacing:.08em;color:var(--muted);margin:0 0 8px">読み取り</h2><div class="read" id="read"></div></div>
-  <p class="note">データ: Yahoo Finance の1時間足。日足は1時間足をまとめたもので、1日の区切りはNYクローズ（日本時間 冬は朝7時・夏は朝6時）。みんなのFXの日足と同じ区切りです。業者ごとに値は少しずれます。「1日の値幅の目安」は夜のアラートと同じ計算（直近14日の終値の変化の平均×2）で、実際の高値・安値の幅の平均も並べています。「今夜の判断」は、円ペア4つで朝7時から22時までの動きが「22時区切りの高値−安値の14日平均」以上になったら、その向きに22時成行、利確30・損切60、翌20時（金曜は土曜朝）に手仕舞い、というルールです。過去約12年の検証で勝率65%・1回あたり+2.4pipsでしたが、強い優位性ではなく、合図は月に2〜3日です。22時前の表示は途中経過で、22時の値で確定します。直近の合図の結果はスプレッドを入れない目安です。発注は必ず今の価格を見てから。投資助言ではありません。</p>
+  <p class="note">データ: Yahoo Finance の1時間足。日足は1時間足をまとめたもので、1日の区切りはNYクローズ（日本時間 冬は朝7時・夏は朝6時）。みんなのFXの日足と同じ区切りです。業者ごとに値は少しずれます。「1日の値幅の目安」は夜のアラートと同じ計算（直近14日の終値の変化の平均×2）で、実際の高値・安値の幅の平均も並べています。「今夜の判断」は、円ペア4つで朝7時から22時までの動きが「22時区切りの高値−安値の14日平均」以上になったら、その向きに22時成行、利確30・損切60、翌20時（金曜は土曜朝）に手仕舞い、というルールです。過去約12年の検証で勝率65%・1回あたり+2.4pipsでしたが、強い優位性ではなく、合図は月に2〜3日です。円ペアは同じ日に同じ向きへ動きやすいので、合図が重なった日は1つだけ（ドル円→ユーロ円→豪ドル円→ポンド円の順）にしています。値幅の目安が140pips以上の荒い時期は、過去どの期間でもマイナスだったので見送りにしています。22時前の表示は途中経過で、22時の値で確定します。直近の合図の結果はスプレッドを入れない目安です。発注は必ず今の価格を見てから。投資助言ではありません。</p>
  </div>
 </div>
 <script>
@@ -141,7 +141,7 @@ function hourly(name){const P=D.pairs[name].h,{o,h,l,c,di}=P,pip=D.pairs[name].p
  return {o,h,l,c,di,pip,N,m20,m75,a20:ang(m20,5),a75:ang(m75,10),reg:regOf(c,24),t:P.t.map(x=>x+P.t0)};
 }
 // 今夜の判断: 円ペアで、朝7時→22時の動きが値幅の目安(22時区切りの高安幅の14日平均)のK倍以上なら、その向きに22時成行
-const RULE={k:1.0,tp:30,sl:60,pairs:['USD/JPY','EUR/JPY','GBP/JPY','AUD/JPY']};
+const RULE={k:1.0,tp:30,sl:60,maxAtr:140,pairs:['USD/JPY','EUR/JPY','GBP/JPY','AUD/JPY'],prio:['USD/JPY','EUR/JPY','AUD/JPY','GBP/JPY']};  // maxAtr: 値幅の目安がこれ以上なら見送り。prio: 同じ日に重なった時に選ぶ順（スプレッドの小さい順）
 const SIGC={};
 function signals(name){if(SIGC[name])return SIGC[name];
  const P=D.pairs[name],Hh=P.h,pip=P.pip,{o,h,l,c}=Hh,N=c.length,t=Hh.t.map(x=>x+Hh.t0);
@@ -153,32 +153,36 @@ function signals(name){if(SIGC[name])return SIGC[name];
   if(prev>=0){let hi=-1e9,lo=1e9;for(let i=prev;i<end;i++){hi=Math.max(hi,h[i]);lo=Math.min(lo,l[i])}rng.push((hi-lo)/pip)}
   if(!live)prev=r.e;
   if(r.m<0||rng.length<14)return;
-  const atr=rng.slice(-14).reduce((a,b)=>a+b,0)/14,px=live?c[N-1]:o[r.e],mv=(px-o[r.m])/pip,ratio=mv/atr,side=Math.abs(ratio)>=RULE.k?Math.sign(ratio):0;
-  const s={d:r.d,i:live?N-1:r.e,live,atr,px,mv,ratio,side,res:null,pnl:0,tp:px+side*RULE.tp*pip,sl:px-side*RULE.sl*pip};
+  const atr=rng.slice(-14).reduce((a,b)=>a+b,0)/14,px=live?c[N-1]:o[r.e],mv=(px-o[r.m])/pip,ratio=mv/atr,wide=Math.abs(ratio)>=RULE.k&&atr>=RULE.maxAtr,side=Math.abs(ratio)>=RULE.k&&!wide?Math.sign(ratio):0;
+  const s={d:r.d,i:live?N-1:r.e,live,atr,px,mv,ratio,side,wide,dup:false,res:null,pnl:0,tp:px+side*RULE.tp*pip,sl:px-side*RULE.sl*pip};
   if(side&&!live){const X=(r.d+1)*24-9+(new Date(r.d*864e5).getUTCDay()===5?8:20);let i=r.e;s.res='保有中';
    for(;i<N&&t[i]<X;i++){const adv=side>0?(px-l[i])/pip:(h[i]-px)/pip,fav=side>0?(h[i]-px)/pip:(px-l[i])/pip;
     if(adv>=RULE.sl){s.res='損切';s.pnl=-RULE.sl;break}if(fav>=RULE.tp){s.res='利確';s.pnl=RULE.tp;break}}
    if(s.res==='保有中'){s.pnl=Math.round(side*(c[Math.max(r.e,i-1)]-px)/pip);if(i<N||t[N-1]>=X-1)s.res='時間切れ'}}
   out.push(s)});
  return SIGC[name]=out}
+// 同じ日に複数の円ペアで合図が出たら、prio の順で1つだけ選ぶ（残りは dup=重複）
+let PICKED=false;
+function pickAll(){if(PICKED)return;PICKED=true;const seen=new Set();RULE.prio.forEach(n=>{if(!D.pairs[n])return;signals(n).forEach(s=>{if(!s.side)return;if(seen.has(s.d))s.dup=true;else seen.add(s.d)})})}
 const dstr=d=>{const x=new Date(d*864e5);return `${x.getUTCMonth()+1}/${x.getUTCDate()}(${WD[x.getUTCDay()]})`};
 // いま線を引く対象: 今日の合図(途中経過を含む)、なければ保有中の合図
-function active(name){if(!RULE.pairs.includes(name))return null;const S=signals(name);if(!S.length)return null;const a=S[S.length-1];
- if(a.side)return a;const b=S[S.length-2];return b&&b.res==='保有中'?b:null}
-function tonight(){const box=document.getElementById('tonight');box.innerHTML='';let n=0,w=0,ls=0,to=0,sum=0,from=null;
+function active(name){if(!RULE.pairs.includes(name))return null;pickAll();const S=signals(name);if(!S.length)return null;const a=S[S.length-1];
+ if(a.side&&!a.dup)return a;const b=S[S.length-2];return b&&b.res==='保有中'&&!b.dup?b:null}
+function tonight(){pickAll();const box=document.getElementById('tonight');box.innerHTML='';let n=0,w=0,ls=0,to=0,sum=0,from=null;
  RULE.pairs.forEach(name=>{if(!D.pairs[name])return;const S=signals(name),a=S[S.length-1],pip=D.pairs[name].pip,b=document.createElement('button');
-  S.forEach(s=>{if(!from||s.d<from)from=s.d;if(s.side&&!s.live&&s.res!=='保有中'){n++;sum+=s.pnl;s.res==='利確'?w++:s.res==='損切'?ls++:to++}});
+  S.forEach(s=>{if(!from||s.d<from)from=s.d;if(s.side&&!s.dup&&!s.live&&s.res!=='保有中'){n++;sum+=s.pnl;s.res==='利確'?w++:s.res==='損切'?ls++:to++}});
   if(!a){b.innerHTML=`<span class="nm">${name}</span><span class="sub">データ不足</span>`;box.appendChild(b);return}
   const col=a.side>0?'--up':a.side<0?'--down':'--muted',pct=Math.min(100,Math.abs(a.ratio)/RULE.k*100);
-  const open=S.find(s=>s.res==='保有中'&&s!==a);
-  b.style.color=`var(${col})`;if(a.side)b.className='go';
-  b.innerHTML=`<span class="nm">${name}</span><span class="vd">${a.side?(a.side>0?'買いの合図':'売りの合図'):'見送り'}${a.live?'<small style="font-weight:400;font-size:.75rem">（途中経過）</small>':''}</span>
-   <span class="meter"><i style="width:${pct}%;background:var(${a.side?col:'--t22'})"></i></span>
+  const open=S.find(s=>s.res==='保有中'&&!s.dup&&s!==a),go=a.side&&!a.dup;
+  b.style.color=`var(${go?col:'--muted'})`;if(go)b.className='go';
+  b.innerHTML=`<span class="nm">${name}</span><span class="vd">${go?(a.side>0?'買いの合図':'売りの合図'):'見送り'}${a.live?'<small style="font-weight:400;font-size:.75rem">（途中経過）</small>':''}</span>
+   <span class="meter"><i style="width:${pct}%;background:var(${go?col:'--t22'})"></i></span>
    <span class="sub num">${dstr(a.d)} 朝7時から ${sg(Math.round(a.mv))}pips ＝ 目安${Math.round(a.atr)}の${Math.abs(a.ratio).toFixed(1)}倍</span>
-   ${a.side?`<span class="sub num" style="color:var(--fg)">${a.live?'いま':'22時'} ${fmt(pip,a.px)}　利確 ${fmt(pip,a.tp)}　損切 ${fmt(pip,a.sl)}${a.res&&a.res!=='保有中'?`　→ ${a.res} ${sg(a.pnl)}`:''}</span>`:''}
+   ${a.dup?`<span class="sub">他の円ペアと同じ合図なので見送り（1日1つ）</span>`:a.wide?`<span class="sub">値幅の目安が${RULE.maxAtr}以上で荒いので見送り</span>`:''}
+   ${go?`<span class="sub num" style="color:var(--fg)">${a.live?'いま':'22時'} ${fmt(pip,a.px)}　利確 ${fmt(pip,a.tp)}　損切 ${fmt(pip,a.sl)}${a.res&&a.res!=='保有中'?`　→ ${a.res} ${sg(a.pnl)}`:''}</span>`:''}
    ${open?`<span class="sub num" style="color:var(--fg)">保有中: ${dstr(open.d)}の${open.side>0?'買い':'売り'} ${fmt(pip,open.px)}（いま ${sg(open.pnl)}pips）</span>`:''}`;
   b.onclick=()=>{PAIR=name;save();render();document.getElementById('chart').scrollIntoView({block:'nearest',behavior:'smooth'})};box.appendChild(b)});
- document.getElementById('tnsum').textContent=from==null?'':`${dstr(from)}からの合図 ${n}回: 利確${w}・損切${ls}・時間切れ${to}、合計 ${sg(sum)}pips（スプレッド抜きの目安）。合図が無い日は見送りです。`}
+ document.getElementById('tnsum').textContent=from==null?'':`${dstr(from)}からの合図 ${n}回: 利確${w}・損切${ls}・時間切れ${to}、合計 ${sg(sum)}pips（スプレッド抜きの目安）。合図は1日1つまで。合図が無い日は見送りです。`}
 // UI
 const pn=document.getElementById('pairs'),ln=document.getElementById('layers'),sp=document.getElementById('span'),tfn=document.getElementById('tf');
 [...tfn.children].forEach(b=>b.onclick=()=>{TF=b.dataset.tf;save();build();render()});
@@ -244,7 +248,7 @@ function render(){
  el('line',{x1:xEnd,x2:xP,y1:Y(c[N-1]),y2:Y(c[N-1]),stroke:css('--price'),'stroke-width':1,'stroke-dasharray':'2 2'},s);
  if(ON.band){el('rect',{x:xP,y:Y(d.last+a),width:xP2-xP,height:Y(d.last-a)-Y(d.last+a),fill:css('--band'),opacity:.22,rx:3},s);
   tx(s,xP+4,Y(d.last+a)-4,`+${d.atr}`,{fill:css('--band')});tx(s,xP+4,Y(d.last-a)+13,`-${d.atr}`,{fill:css('--band')})}
- if(ON.sig)SG.forEach(g=>{if(!g.side||g.live)return;const i=H?g.i:k===d?D.pairs[PAIR].h.di[g.i]:-1;if(i<i0||i>N-1)return;
+ if(ON.sig)SG.forEach(g=>{if(!g.side||g.dup||g.live)return;const i=H?g.i:k===d?D.pairs[PAIR].h.di[g.i]:-1;if(i<i0||i>N-1)return;
   const x=H?X(i)-dx/2:X(i),m=g.side,y=m>0?Y(l[i])+11:Y(h[i])-11,p=m>0?`M${x-6},${y+5} L${x},${y-6} L${x+6},${y+5}Z`:`M${x-6},${y-5} L${x},${y+6} L${x+6},${y-5}Z`;
   el('path',{d:p,fill:m>0?cu:cd,stroke:css('--panel'),'stroke-width':1},s)});
  if(ON.ifoco&&act){[[act.px,'--entry',act.live?'いま':(act.side>0?'買い':'売り')],[act.tp,'--tp','利確'],[act.sl,'--sl','損切']].forEach(([v,cv,lab])=>{
@@ -278,8 +282,8 @@ function render(){
  <div class="stat"><span class="lab">20日レンジの中の位置</span><span class="val num">${pos}%<small style="color:var(--muted);font-weight:400">（0%=安値 100%=高値）</small></span></div>
  <div class="stat"><span class="lab">通り道の中の位置</span><span class="val num">${chanPos>0?'+':''}${chanPos}σ<small style="color:var(--muted);font-weight:400">（±2σが端）</small></span></div>
  ${(()=>{if(!RULE.pairs.includes(PAIR))return `<div class="stat"><span class="lab">今夜の判断</span><span class="val" style="font-size:.9rem;color:var(--muted)">このペアは対象外（合図は円ペアだけ）</span></div>`;
-  const a=SG[SG.length-1];if(!a)return '';const hs=SG.filter(g=>g.side&&!g.live).slice(-6).reverse();
-  return `<div class="stat"><span class="lab">今夜の判断${a.live?'（途中経過・22時に確定）':''}</span>${a.side?`<span class="ifoco">${a.side>0?'買い':'売り'}　22時に成行<br>利確 ${fmt(pip,a.tp)}（+${RULE.tp}）<br>損切 ${fmt(pip,a.sl)}（−${RULE.sl}）<br><span style="color:var(--muted)">${a.live?'いまの値で入った場合の位置':'翌20時に手仕舞い'}</span></span>`:`<span class="val" style="font-size:.9rem;color:var(--muted)">見送り（朝から${sg(Math.round(a.mv))}pips、目安の${Math.abs(a.ratio).toFixed(1)}倍）</span>`}</div>
+  const a=SG[SG.length-1];if(!a)return '';const hs=SG.filter(g=>g.side&&!g.dup&&!g.live).slice(-6).reverse(),go=a.side&&!a.dup;
+  return `<div class="stat"><span class="lab">今夜の判断${a.live?'（途中経過・22時に確定）':''}</span>${go?`<span class="ifoco">${a.side>0?'買い':'売り'}　22時に成行<br>利確 ${fmt(pip,a.tp)}（+${RULE.tp}）<br>損切 ${fmt(pip,a.sl)}（−${RULE.sl}）<br><span style="color:var(--muted)">${a.live?'いまの値で入った場合の位置':'翌20時に手仕舞い'}</span></span>`:`<span class="val" style="font-size:.9rem;color:var(--muted)">見送り（${a.dup?'他の円ペアと同じ合図。1日1つ':a.wide?`値幅の目安が${RULE.maxAtr}以上で荒い`:`朝から${sg(Math.round(a.mv))}pips、目安の${Math.abs(a.ratio).toFixed(1)}倍`}）</span>`}</div>
   <div class="stat"><span class="lab">直近の合図</span>${hs.length?`<span class="hist">${hs.map(g=>`${dstr(g.d)} ${g.side>0?'買い':'売り'} ${fmt(pip,g.px)} → ${g.res} ${sg(g.pnl)}`).join('<br>')}</span>`:`<span class="val" style="font-size:.9rem;color:var(--muted)">この1か月は無し</span>`}</div>`})()}`;
 }
 fetch('data.json').then(r=>r.json()).then(j=>{D=j;if(!D.pairs[PAIR])PAIR='USD/JPY';
