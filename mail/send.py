@@ -14,7 +14,7 @@ msg["From"], msg["To"] = user, os.environ.get("MAIL_TO") or user
 msg.set_content("HTMLメールです。")
 msg.add_alternative(open(os.path.join(out, "mail.html")).read(), subtype="html")
 part = msg.get_payload()[1]
-for s in ["EURUSD", "USDJPY", "GBPUSD", "AUDUSD"]:
+for s in ["STRENGTH", "EURUSD", "USDJPY", "GBPUSD", "AUDUSD"]:
     part.add_related(open(os.path.join(out, s + ".png"), "rb").read(), "image", "png", cid=f"<{s}>")
 with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
     smtp.login(user, pw); smtp.send_message(msg)

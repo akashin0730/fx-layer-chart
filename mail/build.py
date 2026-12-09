@@ -52,9 +52,90 @@ def strength(data):
     return out, close.index[-1]
 
 
+LINE_COL = {"USD": "#338ced", "EUR": "#e76624", "JPY": "#00a888", "GBP": "#9887ef", "AUD": "#d28e05",
+            "NZD": "#e24d8b", "CAD": "#eb6263", "CHF": "#0aac23"}
+HIST = [("MS", 12, "過去12か月の流れ（月足）"), ("W-FRI", 13, "過去3か月の流れ（週足）"), ("D", 20, "過去20日の流れ（日足）")]
+
+
+BG, PANEL, GRID, TXT, SUB = "#0f1420", "#161c2b", "#252d40", "#e8ecf4", "#8a94a8"
+UP, DN, MLV, WLV = "#26a69a", "#ef5350", "#4da3ff", "#ffb74d"
+STRONG, WEAK = "#3d8bff", "#ff5a6a"
+
+
+def _dark(ax):
+    ax.set_facecolor(PANEL)
+    for sp in ax.spines.values(): sp.set_visible(False)
+    ax.tick_params(colors=SUB, length=0)
+
+
+def _header(fig, title, sub):
+    fig.patches.append(matplotlib.patches.Rectangle((0, 0.955), 1, 0.045, transform=fig.transFigure, color="#1d2740", zorder=-1))
+    fig.text(0.03, 0.977, title, fontsize=20, fontweight="bold", color=TXT, va="center")
+    fig.text(0.97, 0.977, sub, fontsize=12, color=SUB, va="center", ha="right")
+
+
+def strength_chart(data, st, out):
+    """3段（月足・週足・日足）。上=今の強弱（青=強い・赤=弱い）、下=強弱の推移の線（端に通貨名）。暗い背景"""
+    import numpy as np
+    close = pd.DataFrame({s: d.c for s, d in data.items()}).dropna()
+    lv = pd.DataFrame({c: (0.0 if v is None else v[1] * np.log(close[v[0]])) for c, v in CCY.items()}, index=close.index)
+    lv = lv.sub(lv.mean(axis=1), axis=0) * 100
+    fig, a6 = plt.subplots(6, 1, figsize=(6.4, 16), facecolor=BG,
+                           gridspec_kw=dict(height_ratios=[0.95, 1, 0.95, 1, 0.95, 1], hspace=0.36))
+    _header(fig, "通貨の強弱", f"{close.index[-1]:%Y/%m/%d}まで")
+    for r, ((name, _, desc), (rule, n, htitle)) in enumerate(zip(WINDOWS, HIST)):
+        v = st[name][::-1]; ax = a6[2 * r]; _dark(ax)
+        m = max(abs(v.values).max(), 0.05) * 1.45
+        ax.hlines(range(8), 0, [m * 1.0 if x > 0 else -m for x in v.values], color="#1b2233", linewidth=13).set_capstyle("round")
+        lc = ax.hlines(range(8), 0, v.values, color=[STRONG if x > 0 else WEAK for x in v.values], linewidth=13)
+        lc.set_capstyle("round")
+        ax.axvline(0, color=SUB, linewidth=0.8, alpha=0.6)
+        ax.set_xlim(-m * 1.08, m * 1.08); ax.set_ylim(-0.7, 7.7)
+        for i, (c, x) in enumerate(v.items()):
+            big = i in (0, 7)
+            ax.text(-m * 1.02 if x > 0 else m * 1.02, i, JP[c], ha="left" if x > 0 else "right", va="center",
+                    fontsize=13 if big else 11.5, color=TXT if big else "#c3c9d6", fontweight="bold" if big else "normal")
+            ax.text(x + (m * 0.05 if x > 0 else -m * 0.05), i, f"{x:+.1f}%", ha="left" if x > 0 else "right", va="center",
+                    fontsize=10, color=STRONG if x > 0 else WEAK, fontweight="bold")
+        ax.set_yticks([]); ax.set_xticks([])
+        ax.set_title(f"  {name}　{desc}", loc="left", fontsize=15, fontweight="bold", color=TXT, pad=8)
+        # 推移
+        if rule != "D":
+            real = pd.Series(lv.index, index=lv.index).resample(rule).last().dropna()
+            h = lv.resample(rule).last().dropna(); h.index = real.loc[h.index].values
+        else:
+            h = lv
+        h = h.tail(n + 1); h = h - h.iloc[0]
+        ax = a6[2 * r + 1]; _dark(ax); order = h.iloc[-1].sort_values(ascending=False)
+        x = range(len(h))
+        for c in order.index[::-1]:
+            hl = c in (order.index[0], order.index[-1])
+            if hl: ax.plot(x, h[c].values, color=LINE_COL[c], linewidth=7, alpha=0.18, solid_capstyle="round")
+            ax.plot(x, h[c].values, color=LINE_COL[c], linewidth=2.6 if hl else 1.2, alpha=1 if hl else 0.55, solid_capstyle="round")
+            if hl: ax.scatter([len(h) - 1], [h[c].values[-1]], s=30, color=LINE_COL[c], zorder=5, edgecolors=PANEL, linewidths=1.5)
+        ys = list(order.values); span = (max(ys) - min(ys)) or 1; gap = span * 0.105; pos = []
+        for y in ys: pos.append(min(y, pos[-1] - gap) if pos else y)
+        if pos[-1] < min(ys): pos = [p + (min(ys) - pos[-1]) / 2 for p in pos]
+        for i, (c, y) in enumerate(zip(order.index, pos)):
+            ax.text(len(h) - 1 + len(h) * 0.03, y, JP[c], color=LINE_COL[c], fontsize=11, va="center",
+                    fontweight="bold" if i in (0, 7) else "normal")
+        ax.axhline(0, color=SUB, linewidth=0.7, alpha=0.5)
+        ax.set_xlim(-0.3, len(h) - 1 + len(h) * 0.22)
+        fmt = "%y/%m" if rule == "MS" else "%m/%d"
+        idx = [0, len(h) // 2, len(h) - 1]
+        ax.set_xticks(idx); ax.set_xticklabels([h.index[i].strftime(fmt) for i in idx], fontsize=10)
+        ax.tick_params(axis="y", labelsize=9); ax.set_yticks([])
+        ax.grid(axis="y", color=GRID, linewidth=0.6)
+        ax.set_title(f"  {htitle}", loc="left", fontsize=11, color=SUB, pad=4)
+    fig.text(0.03, 0.008, "8通貨の平均と比べた上がり下がり（%）。線は上にあるほど強い。", fontsize=10, color=SUB)
+    fig.subplots_adjust(left=0.02, right=0.98, top=0.935, bottom=0.03)
+    fig.savefig(os.path.join(out, "STRENGTH.png"), dpi=90, facecolor=BG)
+    plt.close(fig)
+
+
 def cell_color(v):
     a = min(abs(v) / 1.5, 1) * 0.55 + 0.08
-    return f"rgba(22,120,70,{a:.2f})" if v > 0 else f"rgba(190,50,50,{a:.2f})"
+    return f"rgba(37,125,224,{a:.2f})" if v > 0 else f"rgba(236,70,71,{a:.2f})"
 
 
 def strength_html(st):
@@ -105,33 +186,33 @@ def levels(df, k, tol, price, n_side):
 
 # ---------- チャート ----------
 def candles(ax, df, title, lines, digits):
+    _dark(ax)
     x = range(len(df)); up = df.c >= df.o
-    col = ["#1a8a5a" if u else "#c84040" for u in up]
-    ax.vlines(x, df.l, df.h, color=col, linewidth=0.8)
+    col = [UP if u else DN for u in up]
+    ax.vlines(x, df.l, df.h, color=col, linewidth=0.9)
     ax.bar(x, (df.c - df.o).abs().clip(lower=(df.h - df.l).median() * 0.02), bottom=df[["o", "c"]].min(axis=1),
-           color=col, width=0.7, linewidth=0)
+           color=col, width=0.72, linewidth=0)
     lo, hi = df.l.min(), df.h.max(); pad = (hi - lo) * 0.06
     ax.set_ylim(lo - pad, hi + pad)
     shown = []
     for price, kind, cnt in lines:
         if not (lo - pad < price < hi + pad): continue
-        c = "#2a5bd7" if kind == "月" else "#e08a00"
+        c = MLV if kind == "月" else WLV
         ax.axhline(price, color=c, linewidth=1.0 + 0.5 * min(cnt - 1, 3) if kind == "月" else 0.9,
                    linestyle="-" if kind == "月" else "--", alpha=0.85)
-        if any(abs(price - q) < (hi - lo) * 0.035 for q in shown): continue
+        if any(abs(price - q) < (hi - lo) * 0.05 for q in shown): continue
         shown.append(price)
-        ax.text(len(df) - 0.5, price, f" {kind} {price:.{digits}f}", color=c, fontsize=8, va="center", ha="left",
-                bbox=dict(facecolor="white", edgecolor="none", pad=0.5, alpha=0.8))
+        ax.text(len(df) + 0.3, price, f"{kind} {price:.{digits}f}", color=BG, fontsize=8.5, va="center", ha="left", fontweight="bold",
+                bbox=dict(facecolor=c, edgecolor="none", boxstyle="round,pad=0.25"))
     last = df.c.iloc[-1]
-    ax.axhline(last, color="#333", linewidth=0.6, linestyle=":")
-    ax.set_title(title, loc="left", fontsize=11)
+    ax.axhline(last, color=TXT, linewidth=0.6, linestyle=":", alpha=0.7)
+    ax.set_title(title, loc="left", fontsize=15, fontweight="bold", color=TXT, pad=6)
     ax.set_xlim(-1, len(df) + 0.5)
     step = max(len(df) // 6, 1); idx = list(range(0, len(df), step))
     fmt = "%Y" if "月足" in title else "%Y/%m" if "週足" in title else "%m/%d"
-    ax.set_xticks(idx); ax.set_xticklabels([df.index[i].strftime(fmt) for i in idx], fontsize=8)
-    ax.tick_params(axis="y", labelsize=8)
-    ax.grid(axis="y", color="#eee", linewidth=0.6)
-    for s in ("top", "right"): ax.spines[s].set_visible(False)
+    ax.set_xticks(idx); ax.set_xticklabels([df.index[i].strftime(fmt) for i in idx], fontsize=9)
+    ax.tick_params(axis="y", labelsize=9)
+    ax.grid(axis="y", color=GRID, linewidth=0.6)
 
 
 def chart(sym, jp, d, out):
@@ -142,14 +223,15 @@ def chart(sym, jp, d, out):
     lines = [(p, "月", n) for p, n in levels(m, 3, mr * 0.25, price, 3)]
     lines += [(p, "週", n) for p, n in levels(w.tail(156), 3, wr * 0.3, price, 2)
               if all(abs(p - q) > wr * 0.3 for q, _, _ in lines)]
-    fig, axs = plt.subplots(3, 1, figsize=(8, 10.5), gridspec_kw=dict(height_ratios=[1, 1, 1], hspace=0.38))
-    candles(axs[0], m.tail(72), f"{jp}（{sym[:3]}/{sym[3:]}）月足 6年", lines, digits)
-    candles(axs[1], w.tail(78), "週足 1年半", lines, digits)
-    candles(axs[2], d.tail(90), "日足 4か月", lines, digits)
-    fig.text(0.01, 0.005, f"今の値段 {price:.{digits}f}　青の実線=月足の節目（太いほど何度も止まった）　橙の点線=週足の節目",
-             fontsize=8, color="#555")
-    fig.subplots_adjust(left=0.08, right=0.86, top=0.97, bottom=0.04)
-    fig.savefig(os.path.join(out, sym + ".png"), dpi=90)
+    fig, axs = plt.subplots(3, 1, figsize=(8, 11), facecolor=BG, gridspec_kw=dict(hspace=0.24))
+    chg = (d.c.iloc[-1] / d.c.iloc[-2] - 1) * 100
+    _header(fig, f"{sym[:3]}/{sym[3:]}  {jp}", f"{price:.{digits}f}  （前日比 {chg:+.2f}%）")
+    candles(axs[0], m.tail(72), "月足", lines, digits)
+    candles(axs[1], w.tail(78), "週足", lines, digits)
+    candles(axs[2], d.tail(90), "日足", lines, digits)
+    fig.text(0.03, 0.008, "青の線＝月足の節目（太いほど何度も止まった）　橙の点線＝週足の節目　白の点線＝今の値段", fontsize=9, color=SUB)
+    fig.subplots_adjust(left=0.08, right=0.86, top=0.925, bottom=0.04)
+    fig.savefig(os.path.join(out, sym + ".png"), dpi=90, facecolor=BG)
     plt.close(fig)
     return price, digits
 
@@ -203,6 +285,7 @@ def main(out):
     now = dt.datetime.now(JST); today = now.date()
     WINDOWS[2] = ("日足", 1, DAY_LABEL["today" if last.date() == today else "prev"])
     ev = events(today)
+    strength_chart(data, st, out)
     charts = []
     for sym, jp in CHART_PAIRS:
         price, digits = chart(sym, jp, data[sym], out)
@@ -213,15 +296,15 @@ def main(out):
             f'<h2 style="margin:0 0 4px;font-size:18px">{subject}</h2>'
             f'<p style="margin:0 0 12px;font-size:12px;color:#888">{last:%Y/%m/%d} までの日足で計算</p>'
             f'<ul style="margin:0 0 12px;padding-left:18px;font-size:14px">' + "".join(f"<li>{html.escape(x)}</li>" for x in summary(st)) + "</ul>"
-            f'<h3 style="font-size:16px;margin:16px 0 6px">通貨の強弱</h3>{strength_html(st)}'
-            f'<p style="font-size:11px;color:#888;margin:4px 0 0">8通貨の平均と比べた上がり下がり（%）。緑=強い、赤=弱い。</p>'
+            f'<h3 style="font-size:16px;margin:16px 0 6px">通貨の強弱</h3>@@STRENGTH@@'
             f'<h3 style="font-size:16px;margin:18px 0 6px">これから2週間の重要イベント（日本時間）</h3>{events_html(ev, today)}'
             f'<h3 style="font-size:16px;margin:18px 0 6px">チャート</h3>'
             f'<p style="font-size:13px;margin:0 0 6px">' + "　".join(f"{jp} {p:.{dg}f}" for _, jp, p, dg in charts) + "</p>")
     tail = '<p style="font-size:11px;color:#999">毎日のデータは差分だけ取り足して作っています。</p></div>'
     imgs = lambda src: "".join(f'<p style="margin:10px 0"><img src="{src(s)}" alt="{jp}" style="width:100%;max-width:640px"></p>' for s, jp, _, _ in charts)
-    open(os.path.join(out, "mail.html"), "w").write(head + imgs(lambda s: f"cid:{s}") + tail)
-    open(os.path.join(out, "web.html"), "w").write(f"<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{subject}</title>" + head + imgs(lambda s: f"{s}.png") + tail)
+    simg = lambda src: f'<p style="margin:0 0 8px"><img src="{src}" alt="通貨の強弱" style="width:100%;max-width:640px"></p>'
+    open(os.path.join(out, "mail.html"), "w").write(head.replace("@@STRENGTH@@", simg("cid:STRENGTH")) + imgs(lambda s: f"cid:{s}") + tail)
+    open(os.path.join(out, "web.html"), "w").write(f"<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{subject}</title>" + head.replace("@@STRENGTH@@", simg("STRENGTH.png")) + imgs(lambda s: f"{s}.png") + tail)
     open(os.path.join(out, "subject.txt"), "w").write(subject)
     print(subject, "| events", len(ev), "| last bar", last.date())
 
