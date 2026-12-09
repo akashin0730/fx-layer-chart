@@ -18,6 +18,7 @@ CCY = {"USD": None, "EUR": ("EURUSD", 1), "JPY": ("USDJPY", -1), "GBP": ("GBPUSD
        "NZD": ("NZDUSD", 1), "CAD": ("USDCAD", -1), "CHF": ("USDCHF", -1)}
 JP = {"USD": "米ドル", "EUR": "ユーロ", "JPY": "円", "GBP": "ポンド", "AUD": "豪ドル", "NZD": "NZドル", "CAD": "加ドル", "CHF": "フラン"}
 WINDOWS = [("月足", 21, "直近1か月"), ("週足", 5, "直近1週間"), ("日足", 1, "前日")]
+DAY_LABEL = {"today": "今日（いままで）", "prev": "前日"}
 
 for f in ["Noto Sans CJK JP", "IPAGothic", "IPAexGothic", "TakaoGothic"]:
     if any(f == x.name for x in font_manager.fontManager.ttflist):
@@ -77,7 +78,7 @@ def summary(st):
     s = []
     if strong: s.append("月足・週足とも強い: " + "・".join(JP[c] for c in strong))
     if weak: s.append("月足・週足とも弱い: " + "・".join(JP[c] for c in weak))
-    s.append(f"前日いちばん強かった: {JP[d.index[0]]}、弱かった: {JP[d.index[-1]]}")
+    s.append(f"{WINDOWS[2][2].split('（')[0]}いちばん強い: {JP[d.index[0]]}、弱い: {JP[d.index[-1]]}")
     return s
 
 
@@ -200,6 +201,7 @@ def main(out):
     data = {s: load(s) for s in ["EURUSD", "GBPUSD", "AUDUSD", "NZDUSD", "USDJPY", "USDCAD", "USDCHF"]}
     st, last = strength(data)
     now = dt.datetime.now(JST); today = now.date()
+    WINDOWS[2] = ("日足", 1, DAY_LABEL["today" if last.date() == today else "prev"])
     ev = events(today)
     charts = []
     for sym, jp in CHART_PAIRS:

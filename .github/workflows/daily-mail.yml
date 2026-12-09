@@ -2,7 +2,7 @@ name: daily-mail
 # 毎日の基礎情報メール。過去の日足は mail/history/ に保存済みで、毎回は直近1か月分だけ取り足す。
 on:
   schedule:
-    - cron: '0 22 * * 0-4'    # 日本時間 月〜金の朝 7:00（GitHubの定時実行は遅れることがある）
+    - cron: '0 12 * * 1-5'    # 日本時間 月〜金の夜 21:00（GitHubの定時実行は遅れることがある）
   workflow_dispatch:
 permissions:
   contents: write
