@@ -200,7 +200,7 @@ def candles(ax, df, title, lines, digits):
         c = MLV if kind == "月" else WLV
         ax.axhline(price, color=c, linewidth=1.0 + 0.5 * min(cnt - 1, 3) if kind == "月" else 0.9,
                    linestyle="-" if kind == "月" else "--", alpha=0.85)
-        if any(abs(price - q) < (hi - lo) * 0.035 for q in shown): continue
+        if any(abs(price - q) < (hi - lo) * 0.05 for q in shown): continue
         shown.append(price)
         ax.text(len(df) + 0.3, price, f"{kind} {price:.{digits}f}", color=BG, fontsize=8.5, va="center", ha="left", fontweight="bold",
                 bbox=dict(facecolor=c, edgecolor="none", boxstyle="round,pad=0.25"))
