@@ -52,9 +52,68 @@ def strength(data):
     return out, close.index[-1]
 
 
+LINE_COL = {"USD": "#257de0", "EUR": "#f47230", "JPY": "#00b894", "GBP": "#6a4ce2", "AUD": "#f2a600",
+            "NZD": "#ee7fac", "CAD": "#ec4647", "CHF": "#008a17"}
+HIST = [("MS", 12, "過去12か月の流れ（月足）"), ("W-FRI", 13, "過去3か月の流れ（週足）"), ("D", 20, "過去20日の流れ（日足）")]
+
+
+def strength_chart(data, st, out):
+    """3段（月足・週足・日足）。左=今の強弱の棒（青=強い・赤=弱い）、右=強弱の推移の線（端に通貨名）"""
+    import numpy as np
+    close = pd.DataFrame({s: d.c for s, d in data.items()}).dropna()
+    lv = pd.DataFrame({c: (0.0 if v is None else v[1] * np.log(close[v[0]])) for c, v in CCY.items()}, index=close.index)
+    lv = lv.sub(lv.mean(axis=1), axis=0) * 100
+    fig, a6 = plt.subplots(6, 1, figsize=(6, 15), gridspec_kw=dict(height_ratios=[0.85, 1, 0.85, 1, 0.85, 1], hspace=0.5))
+    axs = [(a6[0], a6[1]), (a6[2], a6[3]), (a6[4], a6[5])]
+    for r, ((name, _, desc), (rule, n, htitle)) in enumerate(zip(WINDOWS, HIST)):
+        v = st[name][::-1]; ax = axs[r][0]
+        ax.barh(range(8), v.values, color=["#257de0" if x > 0 else "#ec4647" for x in v.values], height=0.72)
+        ax.axvline(0, color="#999", linewidth=0.8)
+        m = max(abs(v.values).max(), 0.05) * 1.35; ax.set_xlim(-m, m)
+        for i, (c, x) in enumerate(v.items()):
+            ax.text(-m * 0.97 if x > 0 else m * 0.97, i, JP[c], ha="left" if x > 0 else "right", va="center", fontsize=12,
+                    color="#222")
+            ax.text(x + (m * 0.02 if x > 0 else -m * 0.02), i, f"{x:+.1f}%", ha="left" if x > 0 else "right", va="center", fontsize=10, color="#555")
+        ax.set_yticks([]); ax.set_xticks([])
+        for sp in ax.spines.values(): sp.set_visible(False)
+        ax.set_title(f"{name}の強弱（{desc}）", loc="left", fontsize=14, fontweight="bold")
+        # 推移
+        if rule != "D":
+            real = pd.Series(lv.index, index=lv.index).resample(rule).last().dropna()
+            h = lv.resample(rule).last().dropna(); h.index = real.loc[h.index].values
+        else:
+            h = lv
+        h = h.tail(n + 1); h = h - h.iloc[0]
+        ax = axs[r][1]; order = h.iloc[-1].sort_values(ascending=False)
+        for c in order.index[::-1]:
+            hl = c in (order.index[0], order.index[-1])
+            ax.plot(range(len(h)), h[c].values, color=LINE_COL[c], linewidth=2.4 if hl else 1.3, alpha=1 if hl else 0.75)
+        ys = list(order.values); span = (max(ys) - min(ys)) or 1; gap = span * 0.1
+        pos = []
+        for y in ys:
+            pos.append(min(y, pos[-1] - gap) if pos else y)
+        shift = (min(ys) - pos[-1]) if pos[-1] < min(ys) else 0
+        pos = [p + shift / 2 for p in pos]
+        for c, y in zip(order.index, pos):
+            ax.text(len(h) - 0.6, y, JP[c], color=LINE_COL[c], fontsize=11, va="center")
+        ax.axhline(0, color="#bbb", linewidth=0.7)
+        ax.set_xlim(0, len(h) - 1 + len(h) * 0.2)
+        fmt = "%y/%m" if rule == "MS" else "%m/%d"
+        idx = [0, len(h) // 2, len(h) - 1]
+        ax.set_xticks(idx); ax.set_xticklabels([h.index[i].strftime(fmt) for i in idx], fontsize=10)
+        ax.tick_params(axis="y", labelsize=9); ax.yaxis.tick_right()
+        ax.grid(axis="y", color="#eee", linewidth=0.6)
+        for sp in ("top", "left", "right"): ax.spines[sp].set_visible(False)
+        ax.set_title(htitle, loc="left", fontsize=11, color="#444")
+    fig.text(0.01, 0.005, "8通貨の平均と比べた上がり下がり。線は上ほど強い。", fontsize=10, color="#555")
+    fig.subplots_adjust(left=0.03, right=0.93, top=0.975, bottom=0.03)
+    fig.savefig(os.path.join(out, "STRENGTH.png"), dpi=90)
+    plt.close(fig)
+
+
 def cell_color(v):
     a = min(abs(v) / 1.5, 1) * 0.55 + 0.08
-    return f"rgba(22,120,70,{a:.2f})" if v > 0 else f"rgba(190,50,50,{a:.2f})"
+    return f"rgba(37,125,224,{a:.2f})" if v > 0 else f"rgba(236,70,71,{a:.2f})"
 
 
 def strength_html(st):
@@ -203,6 +262,7 @@ def main(out):
     now = dt.datetime.now(JST); today = now.date()
     WINDOWS[2] = ("日足", 1, DAY_LABEL["today" if last.date() == today else "prev"])
     ev = events(today)
+    strength_chart(data, st, out)
     charts = []
     for sym, jp in CHART_PAIRS:
         price, digits = chart(sym, jp, data[sym], out)
@@ -213,15 +273,15 @@ def main(out):
             f'<h2 style="margin:0 0 4px;font-size:18px">{subject}</h2>'
             f'<p style="margin:0 0 12px;font-size:12px;color:#888">{last:%Y/%m/%d} までの日足で計算</p>'
             f'<ul style="margin:0 0 12px;padding-left:18px;font-size:14px">' + "".join(f"<li>{html.escape(x)}</li>" for x in summary(st)) + "</ul>"
-            f'<h3 style="font-size:16px;margin:16px 0 6px">通貨の強弱</h3>{strength_html(st)}'
-            f'<p style="font-size:11px;color:#888;margin:4px 0 0">8通貨の平均と比べた上がり下がり（%）。緑=強い、赤=弱い。</p>'
+            f'<h3 style="font-size:16px;margin:16px 0 6px">通貨の強弱</h3>@@STRENGTH@@'
             f'<h3 style="font-size:16px;margin:18px 0 6px">これから2週間の重要イベント（日本時間）</h3>{events_html(ev, today)}'
             f'<h3 style="font-size:16px;margin:18px 0 6px">チャート</h3>'
             f'<p style="font-size:13px;margin:0 0 6px">' + "　".join(f"{jp} {p:.{dg}f}" for _, jp, p, dg in charts) + "</p>")
     tail = '<p style="font-size:11px;color:#999">毎日のデータは差分だけ取り足して作っています。</p></div>'
     imgs = lambda src: "".join(f'<p style="margin:10px 0"><img src="{src(s)}" alt="{jp}" style="width:100%;max-width:640px"></p>' for s, jp, _, _ in charts)
-    open(os.path.join(out, "mail.html"), "w").write(head + imgs(lambda s: f"cid:{s}") + tail)
-    open(os.path.join(out, "web.html"), "w").write(f"<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{subject}</title>" + head + imgs(lambda s: f"{s}.png") + tail)
+    simg = lambda src: f'<p style="margin:0 0 8px"><img src="{src}" alt="通貨の強弱" style="width:100%;max-width:640px"></p>'
+    open(os.path.join(out, "mail.html"), "w").write(head.replace("@@STRENGTH@@", simg("cid:STRENGTH")) + imgs(lambda s: f"cid:{s}") + tail)
+    open(os.path.join(out, "web.html"), "w").write(f"<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>{subject}</title>" + head.replace("@@STRENGTH@@", simg("STRENGTH.png")) + imgs(lambda s: f"{s}.png") + tail)
     open(os.path.join(out, "subject.txt"), "w").write(subject)
     print(subject, "| events", len(ev), "| last bar", last.date())
 
