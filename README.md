@@ -11,3 +11,9 @@
 ## ファイル
 - `index.html`：画面（`data.json` を読む）
 - `scripts/fetch.sh`：Yahoo から取得 / `scripts/build_candle.py`：`data.json` を作る
+
+## 毎日の基礎情報メール（mail/）
+- `mail/history/*.csv` … 7ペアの日足（2004年〜）。一度だけ全部取り、以後 `update.py` が直近1か月分だけ取り足す。
+- `mail/build.py` … 通貨強弱（8通貨・月足/週足/日足）、重要イベント（`mail/events.csv`＋今週分はForexFactory）、4ペアの月足・週足・日足チャート（節目の水平線つき）を `mail/latest/` に作る。
+- `mail/send.py` … リポジトリの Secrets に `GMAIL_USER` と `GMAIL_APP_PASSWORD`（Gmailのアプリパスワード）があればそのまま送信。
+- `.github/workflows/daily-mail.yml` … 平日朝に上の3つを実行。最新版は Pages の `mail/latest/web.html` でも見られる。
