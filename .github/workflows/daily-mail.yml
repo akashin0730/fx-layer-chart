@@ -2,7 +2,9 @@ name: daily-mail
 # 毎日の基礎情報メール。過去の日足は mail/history/ に保存済みで、毎回は直近1か月分だけ取り足す。
 on:
   schedule:
-    - cron: '0 12 * * 1-5'    # 日本時間 月〜金の夜 21:00（GitHubの定時実行は遅れることがある）
+    # 21:00 は Claude が workflow_dispatch で起動する。下は予備（GitHubの定時実行は遅れたり飛んだりする）。
+    # 予備は、その日すでに送っていれば送らない。
+    - cron: '37 12 * * 1-5'   # 日本時間 21:37
   workflow_dispatch:
 permissions:
   contents: write
@@ -25,6 +27,7 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           MAIL_TO: ${{ secrets.MAIL_TO }}
+          SKIP_IF_SENT: ${{ github.event_name == 'schedule' && '1' || '' }}
         run: python3 mail/send.py mail/latest
       - name: 保存（履歴と最新版。最新版は Pages の mail/latest/web.html で見られる）
         run: |
